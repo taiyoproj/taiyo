@@ -142,6 +142,7 @@ class BBoxQueryParser(BaseQueryParser):
 
     bbox_field: str = Field(
         ...,
+        exclude=True,
         description="Name of the BBoxField to query",
     )
 
@@ -149,16 +150,19 @@ class BBoxQueryParser(BaseQueryParser):
         "Contains", "Intersects", "Within", "IsWithin", "IsDisjointTo"
     ] = Field(
         default="Intersects",
+        exclude=True,
         description="Spatial predicate to use",
     )
 
     envelope: list[float] = Field(
         ...,
+        exclude=True,
         description="Bounding box as [minX, maxX, maxY, minY]",
     )
 
     score: Optional[Literal["overlapRatio", "area", "area2D"]] = Field(
         default=None,
+        exclude=True,
         description="Scoring mode for BBoxField queries",
     )
 

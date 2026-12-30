@@ -391,9 +391,9 @@ class TestRangeFaceting:
 
         assert params["facet"] is True
         assert params["facet.range"] == ["price"]
-        assert params["facet.range.start"] == {"price": "0"}
-        assert params["facet.range.end"] == {"price": "1000"}
-        assert params["facet.range.gap"] == {"price": "100"}
+        assert params["f.price.facet.range.start"] == "0"
+        assert params["f.price.facet.range.end"] == "1000"
+        assert params["f.price.facet.range.gap"] == "100"
 
     def test_range_facet_via_chaining(self):
         """Test range faceting config via chaining method."""
@@ -407,9 +407,9 @@ class TestRangeFaceting:
 
         assert params["facet"] is True
         assert params["facet.range"] == ["price"]
-        assert params["facet.range.start"] == {"price": "0"}
-        assert params["facet.range.end"] == {"price": "1000"}
-        assert params["facet.range.gap"] == {"price": "100"}
+        assert params["f.price.facet.range.start"] == "0"
+        assert params["f.price.facet.range.end"] == "1000"
+        assert params["f.price.facet.range.gap"] == "100"
 
 
 class TestGroupByQuery:
@@ -473,8 +473,7 @@ class TestAdvancedHighlighting:
 
         assert params["hl"] is True
         assert params["hl.fl"] == ["content"]
-        # method is returned as enum, convert to string for comparison
-        assert str(params["hl.method"]).split(".")[-1] == "UNIFIED"
+        assert params["hl.method"] == "unified"
         assert params["hl.offsetSource"] == "POSTINGS"
         assert params["hl.tag.pre"] == "<em class='highlight'>"
         assert params["hl.tag.post"] == "</em>"
@@ -494,8 +493,7 @@ class TestAdvancedHighlighting:
 
         assert params["hl"] is True
         assert params["hl.fl"] == ["content"]
-        # method is returned as enum, convert to string for comparison
-        assert str(params["hl.method"]).split(".")[-1] == "UNIFIED"
+        assert params["hl.method"] == "unified"
         assert params["hl.offsetSource"] == "POSTINGS"
         assert params["hl.tag.pre"] == "<em class='highlight'>"
         assert params["hl.tag.post"] == "</em>"

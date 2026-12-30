@@ -112,6 +112,7 @@ class GeoFilterQueryParser(SpatialQueryParser):
 
     filter_type: Literal["geofilt", "bbox"] = Field(
         default="geofilt",
+        exclude=True,
         description="Type of spatial filter: 'geofilt' for circular (precise) or 'bbox' for bounding box (faster)",
     )
 
@@ -120,7 +121,10 @@ class GeoFilterQueryParser(SpatialQueryParser):
         return "*:*"
 
     @computed_field(alias="fq")
-    def filter_query(self) -> str:
+    def filter_query(self) -> str | list[str]:
         params: str = self.spatial_params  # type: ignore[assignment]
         params_str = f" {params}" if params else ""
-        return f"{{!{self.filter_type} sfield={self.spatial_field}{params_str}}}"
+        fq = f"{{!{self.filter_type} sfield={self.spatial_field}{params_str}}}"
+        if self.filters:
+            return [*self.filters, fq]
+        return fq

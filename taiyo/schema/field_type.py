@@ -76,7 +76,9 @@ class CharFilter(BaseModel):
         """Serialize to dictionary."""
         data = self.model_dump(by_alias=True, exclude_none=True, exclude_unset=True)
         if hasattr(self, "__pydantic_extra__") and self.__pydantic_extra__:
-            data.update(self.__pydantic_extra__)
+            data.update(
+                {k: v for k, v in self.__pydantic_extra__.items() if v is not None}
+            )
         return data
 
 
@@ -139,7 +141,9 @@ class Tokenizer(BaseModel):
         """Serialize to dictionary."""
         data = self.model_dump(by_alias=True, exclude_none=True, exclude_unset=True)
         if hasattr(self, "__pydantic_extra__") and self.__pydantic_extra__:
-            data.update(self.__pydantic_extra__)
+            data.update(
+                {k: v for k, v in self.__pydantic_extra__.items() if v is not None}
+            )
         return data
 
 
@@ -213,7 +217,9 @@ class Filter(BaseModel):
         """Serialize to dictionary."""
         data = self.model_dump(by_alias=True, exclude_none=True, exclude_unset=True)
         if hasattr(self, "__pydantic_extra__") and self.__pydantic_extra__:
-            data.update(self.__pydantic_extra__)
+            data.update(
+                {k: v for k, v in self.__pydantic_extra__.items() if v is not None}
+            )
         return data
 
 
@@ -556,7 +562,9 @@ class SolrFieldType(BaseModel):
 
         # Add extra fields
         if hasattr(self, "__pydantic_extra__") and self.__pydantic_extra__:
-            result.update(self.__pydantic_extra__)
+            result.update(
+                {k: v for k, v in self.__pydantic_extra__.items() if v is not None}
+            )
 
         return result
 
