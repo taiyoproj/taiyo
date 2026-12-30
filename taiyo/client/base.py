@@ -31,25 +31,48 @@ class BaseSolrClient(Generic[ClientT]):
         auth: Optional["SolrAuth"] = None,
         timeout: float = 10.0,
         verify: Union[bool, str] = True,
+        collection: Optional[str] = None,
     ):
         """
         Args:
             base_url: Base URL of the Solr instance i.e. http://localhost:8983/solr.
-            collection: Name of the Solr collection.
             auth: Authentication method to use (optional).
             timeout: Request timeout in seconds. Defaults to 10.
             verify: SSL certificate verification. Can be True (default), False, or path to CA bundle.
+            collection: Name of the Solr collection (optional; can also be set via set_collection()).
         """
         self.base_url = base_url.rstrip("/")
         self.timeout = timeout
         self.auth = auth
         self.verify = verify
-        self.collection: Optional[str] = None
+        self.collection: Optional[str] = collection
         self._client: ClientT
 
     def _build_url(self, endpoint: str) -> str:
         """Build the full URL for a Solr API endpoint."""
         return urljoin(f"{self.base_url}/", endpoint)
+
+    def _require_collection(self) -> str:
+        """Return the active collection name or raise ValueError if unset."""
+        if not self.collection:
+            raise ValueError(
+                "collection needs to be specified via SolrClient(..., collection=...) or set_collection()."
+            )
+        return self.collection
+
+    @staticmethod
+    def _serialize_documents(
+        documents: Any,
+    ) -> list[Dict[str, Any]]:
+        """Serialize a single document or list of documents (SolrDocument or dict)."""
+        items = documents if isinstance(documents, list) else [documents]
+        serialized: list[Dict[str, Any]] = []
+        for doc in items:
+            if isinstance(doc, dict):
+                serialized.append(doc)
+            else:
+                serialized.append(doc.model_dump(exclude_unset=True))
+        return serialized
 
     def set_collection(self, collection: str) -> None:
         self.collection = collection
@@ -71,7 +94,7 @@ class BaseSolrClient(Generic[ClientT]):
         endpoint: str,
         *,
         params: Optional[Dict[str, Any]] = None,
-        json: Optional[Dict[str, Any]] = None,
+        json: Optional[Any] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
         """Make a request to Solr and handle the response."""
@@ -249,11 +272,11 @@ class BaseSolrClient(Generic[ClientT]):
     ) -> Dict[str, Any]:
         """Build search parameters from query and kwargs."""
         if isinstance(query, str):
-            params = {"q": query}
+            params: Dict[str, Any] = {"q": query}
         elif isinstance(query, BaseQueryParser):
             params = query.build()
         else:
-            params = query
+            params = dict(query)
 
         params.update(kwargs)
         params.setdefault("wt", "json")

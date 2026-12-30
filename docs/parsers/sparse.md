@@ -135,7 +135,7 @@ parser = DisMaxQueryParser(
     tie_breaker=0.1,  # How to combine field scores
     min_match="75%",  # Minimum should match
     boost_queries=["featured:true^5"],  # Additional query boosts
-    boost_functons=["recip(ms(NOW,date),3.16e-11,1,1)"],  # Function boosts
+    boost_functions=["recip(ms(NOW,date),3.16e-11,1,1)"],  # Function boosts
 )
 ```
 
@@ -313,7 +313,7 @@ Apply function-based boosts:
 parser = ExtendedDisMaxQueryParser(
     query="python",
     query_fields={"title": 2.0, "content": 1.0},
-    boost_functons=[
+    boost_functions=[
         "recip(ms(NOW,published_date),3.16e-11,1,1)",  # Boost recent docs
         "log(views)",  # Boost by popularity
         "product(rating,10)",  # Boost by rating
@@ -347,7 +347,7 @@ parser = (
         min_match="75%",
         tie_breaker=0.1,
         boost_queries=["featured:true^20", "quality_score:[8 TO *]^10"],
-        boost_functons=[
+        boost_functions=[
             "recip(ms(NOW,published_date),3.16e-11,1,1)",  # Recency
             "log(popularity)",  # Popularity
         ],

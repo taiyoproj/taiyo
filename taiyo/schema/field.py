@@ -35,7 +35,8 @@ Reference:
     https://solr.apache.org/guide/solr/latest/indexing-guide/dynamic-fields.html
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional, overload
+from xml.sax.saxutils import quoteattr
 from pydantic import BaseModel, Field, ConfigDict
 
 
@@ -220,6 +221,15 @@ class SolrField(BaseModel):
         extra="forbid",
     )
 
+    @overload
+    def build(self, format: Literal["xml"] = "xml", indent: str = "") -> str: ...
+
+    @overload
+    def build(self, format: Literal["json"], indent: str = "") -> Dict[str, Any]: ...
+
+    @overload
+    def build(self, format: str = "xml", indent: str = "") -> Dict[str, Any] | str: ...
+
     def build(self, format: str = "xml", indent: str = "") -> Dict[str, Any] | str:
         """Build field definition in specified format.
 
@@ -250,7 +260,7 @@ class SolrField(BaseModel):
             if isinstance(value, bool):
                 attrs.append(f'{key}="{str(value).lower()}"')
             else:
-                attrs.append(f'{key}="{value}"')
+                attrs.append(f"{key}={quoteattr(str(value))}")
         return f"{indent}<field {' '.join(attrs)}/>"
 
 
@@ -351,5 +361,5 @@ class SolrDynamicField(SolrField):
             if isinstance(value, bool):
                 attrs.append(f'{key}="{str(value).lower()}"')
             else:
-                attrs.append(f'{key}="{value}"')
+                attrs.append(f"{key}={quoteattr(str(value))}")
         return f"{indent}<dynamicField {' '.join(attrs)}/>"

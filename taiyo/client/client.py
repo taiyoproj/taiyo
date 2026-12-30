@@ -18,6 +18,7 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
         auth: Authentication method to use (optional)
         timeout: Request timeout in seconds
         verify: SSL certificate verification (default: True)
+        collection: Name of the Solr collection (optional)
         **client_options: Additional options to pass to the httpx client
 
     Usage:
@@ -25,13 +26,13 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
         from taiyo import AsyncSolrClient, BasicAuth
         async with AsyncSolrClient(
             "http://localhost:8983/solr",
-            auth=BasicAuth("username", "password")
+            auth=BasicAuth("username", "password"),
+            collection="my_collection",
         ) as client:
-            client.set_collection("my_collection")
             results = await client.search("*:*")
         ```
     Note:
-        You must call `set_collection()` before using methods that require a collection.
+        Specify `collection` in the constructor or call `set_collection()` before using methods that require a collection.
     """
 
     def __init__(
@@ -40,6 +41,7 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
         auth: Optional[SolrAuth] = None,
         timeout: float = 10.0,
         verify: Union[bool, str] = True,
+        collection: Optional[str] = None,
         **client_options: Any,
     ):
         """
@@ -48,9 +50,10 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
             auth: Authentication method to use (optional).
             timeout: Request timeout in seconds. Defaults to 10.
             verify: SSL certificate verification. Can be True (default), False, or path to CA bundle.
+            collection: Name of the Solr collection (optional; can also be set via set_collection()).
             **client_options: Additional options to pass to the httpx client.
         """
-        super().__init__(base_url, auth, timeout, verify)
+        super().__init__(base_url, auth, timeout, verify, collection=collection)
         self._client = httpx.AsyncClient(
             timeout=timeout, verify=verify, **client_options
         )
@@ -74,7 +77,7 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
         endpoint: str,
         *,
         params: Optional[Dict[str, Any]] = None,
-        json: Optional[Dict[str, Any]] = None,
+        json: Optional[Any] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
         """Make a request to Solr and handle the response."""
@@ -158,34 +161,34 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
 
     async def add(
         self,
-        documents: Union[SolrDocument, List[SolrDocument]],
+        documents: Union[
+            SolrDocument,
+            Dict[str, Any],
+            List[Union[SolrDocument, Dict[str, Any]]],
+            List[SolrDocument],
+            List[Dict[str, Any]],
+        ],
         commit: bool = True,
     ) -> Dict[str, Any]:
         """
         Add one or more documents to the index.
 
         Args:
-            documents: A single document or list of documents to add. Can be dicts or instances of the document_model (which must be a subclass of SolrDocument).
+            documents: A single document or list of documents to add. Can be dicts or instances of SolrDocument.
             commit: Whether to commit the changes immediately
 
         Returns:
             Response from Solr
         """
-        if not self.collection:
-            raise ValueError("collection needs to be specified via set_collection().")
-
-        if not isinstance(documents, list):
-            documents = [documents]
-
+        collection = self._require_collection()
         params = {"commit": "true"} if commit else {}
-        content = [doc.model_dump(exclude_unset=True) for doc in documents]
-        response = await self._client.post(
-            url=self._build_url("update/json/docs"),
+        content = self._serialize_documents(documents)
+        return await self._request(
+            method="POST",
+            endpoint=f"{collection}/update/json/docs",
             params=params,
             json=content,
         )
-        result: Dict[str, Any] = response.json()
-        return result
 
     async def delete(
         self,
@@ -225,8 +228,7 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
             await client.delete(ids="doc1", query="status:archived")
             ```
         """
-        if not self.collection:
-            raise ValueError("collection needs to be specified via set_collection().")
+        collection = self._require_collection()
 
         if not (query or ids):
             raise ValueError("Either query or ids must be provided")
@@ -236,7 +238,7 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
 
         return await self._request(
             method="POST",
-            endpoint="update",
+            endpoint=f"{collection}/update",
             params=params,
             json={"delete": delete_cmd},
         )
@@ -248,9 +250,10 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
         Returns:
             Response from Solr
         """
+        collection = self._require_collection()
         return await self._request(
             method="GET",
-            endpoint=f"{self.collection}/update",
+            endpoint=f"{collection}/update",
             params={"commit": "true"},
         )
 
@@ -271,9 +274,10 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
         Returns:
             SolrResponse with docs as a list of document_model instances (subclass of SolrDocument).
         """
+        collection = self._require_collection()
         params = self._build_search_params(query, **kwargs)
         response = await self._request(
-            method="GET", endpoint=f"{self.collection}/select", params=params
+            method="GET", endpoint=f"{collection}/select", params=params
         )
         return self._build_search_response(response, document_model)
 
@@ -406,6 +410,7 @@ class SolrClient(BaseSolrClient[httpx.Client]):
         auth: Authentication method to use (optional)
         timeout: Request timeout in seconds
         verify: SSL certificate verification (default: True)
+        collection: Name of the Solr collection (optional)
         **client_options: Additional options to pass to the httpx client
 
     Usage:
@@ -413,13 +418,13 @@ class SolrClient(BaseSolrClient[httpx.Client]):
         from taiyo import SolrClient, BasicAuth
         with SolrClient(
             "http://localhost:8983/solr",
-            auth=BasicAuth("username", "password")
+            auth=BasicAuth("username", "password"),
+            collection="my_collection",
         ) as client:
-            client.set_collection("my_collection")
             results = client.search("*:*")
         ```
     Note:
-        You must call `set_collection()` before using methods that require a collection.
+        Specify `collection` in the constructor or call `set_collection()` before using methods that require a collection.
     """
 
     def __init__(
@@ -428,6 +433,7 @@ class SolrClient(BaseSolrClient[httpx.Client]):
         auth: Optional[SolrAuth] = None,
         timeout: float = 10.0,
         verify: Union[bool, str] = True,
+        collection: Optional[str] = None,
         **client_options: Any,
     ):
         """
@@ -436,9 +442,10 @@ class SolrClient(BaseSolrClient[httpx.Client]):
             auth: Authentication method to use (optional).
             timeout: Request timeout in seconds. Defaults to 10.
             verify: SSL certificate verification. Can be True (default), False, or path to CA bundle.
+            collection: Name of the Solr collection (optional; can also be set via set_collection()).
             **client_options: Additional options to pass to the httpx client.
         """
-        super().__init__(base_url, auth, timeout, verify)
+        super().__init__(base_url, auth, timeout, verify, collection=collection)
         self._client = httpx.Client(timeout=timeout, verify=verify, **client_options)
 
         if auth:
@@ -460,7 +467,7 @@ class SolrClient(BaseSolrClient[httpx.Client]):
         endpoint: str,
         *,
         params: Optional[Dict[str, Any]] = None,
-        json: Optional[Dict[str, Any]] = None,
+        json: Optional[Any] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
         """Make a request to Solr and handle the response."""
@@ -530,7 +537,7 @@ class SolrClient(BaseSolrClient[httpx.Client]):
             json=json_body,
         )
 
-    def delete_collection(self, name: str) -> Dict[str, Any]:
+    def delete_collection(self, name: str, **kwargs: Any) -> Dict[str, Any]:
         """
         Delete a Solr collection.
 
@@ -544,32 +551,34 @@ class SolrClient(BaseSolrClient[httpx.Client]):
 
     def add(
         self,
-        documents: Union[SolrDocument, List[SolrDocument]],
+        documents: Union[
+            SolrDocument,
+            Dict[str, Any],
+            List[Union[SolrDocument, Dict[str, Any]]],
+            List[SolrDocument],
+            List[Dict[str, Any]],
+        ],
         commit: bool = True,
     ) -> Dict[str, Any]:
         """
         Add one or more documents to the index.
 
         Args:
-            documents: A single document or list of documents to add. Can be dicts or instances of the document_model (which must be a subclass of SolrDocument).
+            documents: A single document or list of documents to add. Can be dicts or instances of SolrDocument.
             commit: Whether to commit the changes immediately
 
         Returns:
             Response from Solr
         """
-        if not isinstance(documents, list):
-            documents = [documents]
-
+        collection = self._require_collection()
         params = {"commit": "true"} if commit else {}
-        content = [doc.model_dump(exclude_unset=True) for doc in documents]
-        response = self._client.post(
-            url=self._build_url(f"{self.collection}/update/json/docs"),
+        content = self._serialize_documents(documents)
+        return self._request(
+            method="POST",
+            endpoint=f"{collection}/update/json/docs",
             params=params,
             json=content,
         )
-        response.raise_for_status()
-        result: Dict[str, Any] = response.json()
-        return result
 
     def delete(
         self,
@@ -609,8 +618,7 @@ class SolrClient(BaseSolrClient[httpx.Client]):
             client.delete(ids="doc1", query="status:archived")
             ```
         """
-        if not self.collection:
-            raise ValueError("collection needs to be specified via set_collection().")
+        collection = self._require_collection()
 
         if not (query or ids):
             raise ValueError("Either query or ids must be provided")
@@ -620,7 +628,7 @@ class SolrClient(BaseSolrClient[httpx.Client]):
 
         return self._request(
             method="POST",
-            endpoint=f"{self.collection}/update",
+            endpoint=f"{collection}/update",
             params=params,
             json={"delete": delete_cmd},
         )
@@ -632,9 +640,10 @@ class SolrClient(BaseSolrClient[httpx.Client]):
         Returns:
             Response from Solr
         """
+        collection = self._require_collection()
         return self._request(
             method="GET",
-            endpoint=f"{self.collection}/update",
+            endpoint=f"{collection}/update",
             params={"commit": "true"},
         )
 
@@ -655,9 +664,10 @@ class SolrClient(BaseSolrClient[httpx.Client]):
         Returns:
             SolrResponse with docs as a list of document_model instances (subclass of SolrDocument).
         """
+        collection = self._require_collection()
         params = self._build_search_params(query, **kwargs)
         response = self._request(
-            method="GET", endpoint=f"{self.collection}/select", params=params
+            method="GET", endpoint=f"{collection}/select", params=params
         )
         return self._build_search_response(response, document_model)
 

@@ -66,7 +66,7 @@ class DisMaxQueryParser(BaseQueryParser):
         phrase_slop: Maximum position distance for phrase queries
         tie_breaker: Tie-breaker value (0.0 to 1.0) for multi-field scoring
         boost_queries: Additional queries to boost matching documents (additive)
-        boost_functons: Function queries to boost scores (additive)
+        boost_functions: Function queries to boost scores (additive)
 
     Note:
         For multiplicative boosting (more predictable), use ExtendedDisMaxQueryParser
@@ -110,7 +110,7 @@ class DisMaxQueryParser(BaseQueryParser):
     boost_queries: Optional[str | List[str]] = Field(
         default=None, alias="bq", description="List of boost queries."
     )
-    boost_functons: Optional[str | List[str]] = Field(
+    boost_functions: Optional[str | List[str]] = Field(
         default=None, alias="bf", description="List of boost functions."
     )
 

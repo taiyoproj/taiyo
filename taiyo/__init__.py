@@ -48,7 +48,13 @@ from .parsers import (
     TermsQueryParser,
 )
 
-__version__ = "0.1.0"
+from importlib.metadata import PackageNotFoundError, version
+
+try:
+    __version__ = version("taiyo")
+except PackageNotFoundError:
+    __version__ = "0.0.0"
+
 __all__ = [
     # client
     "AsyncSolrClient",

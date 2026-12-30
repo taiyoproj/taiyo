@@ -27,7 +27,42 @@
 - Schema utilities for defining fields, types, and copy-field rules for indexing
 - Authentication support for Basic, Bearer, and OAuth2
 
+## Installation
+
+```bash
+pip install taiyo
+# or with uv
+uv add taiyo
+```
+
+## Quick Start
+
+```python
+from taiyo import SolrClient, SolrDocument
+from taiyo.parsers import ExtendedDisMaxQueryParser
+
+
+class Book(SolrDocument):
+    title: str
+    author: str
+    year: int | None = None
+
+
+with SolrClient("http://localhost:8983/solr", collection="books") as client:
+    client.add(Book(title="1984", author="George Orwell", year=1949))
+
+    query = ExtendedDisMaxQueryParser(
+        query="orwell",
+        query_fields={"title": 3.0, "author": 2.0},
+        filters=["year:[1900 TO 2000]"],
+    ).facet(fields=["author"], mincount=1)
+
+    results = client.search(query, document_model=Book)
+    for book in results.docs:
+        print(f"{book.title} by {book.author}")
+```
+
 ---
 <div align="center">
-    Read the documentation at <a href=https://taiyoproj.github.io>taiyoproj.github.io</a>
+    Read the documentation at <a href="https://taiyoproj.github.io">taiyoproj.github.io</a>
 </div>

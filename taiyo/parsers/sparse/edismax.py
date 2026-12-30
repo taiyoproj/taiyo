@@ -1,4 +1,4 @@
-from pydantic import Field, computed_field
+from pydantic import Field, computed_field, field_serializer
 from taiyo.parsers.sparse.dismax import DisMaxQueryParser
 from typing import Literal
 
@@ -79,7 +79,7 @@ class ExtendedDisMaxQueryParser(DisMaxQueryParser):
 
     Inherits from DisMaxQueryParser:
         query, alternate_query, query_fields, min_match, phrase_fields,
-        phrase_slop, tie_breaker, boost_queries, boost_functons
+        phrase_slop, tie_breaker, boost_queries, boost_functions
 
     Note:
         The eDisMax default mm behavior differs from DisMax:
@@ -93,6 +93,7 @@ class ExtendedDisMaxQueryParser(DisMaxQueryParser):
 
     split_on_whitespace: Optional[bool] = Field(
         default=None,
+        alias="sow",
         description="Split on whitespace. If true, analyze each whitespace-separated term separately.",
     )
     min_match_auto_relax: Optional[bool] = Field(
@@ -106,24 +107,40 @@ class ExtendedDisMaxQueryParser(DisMaxQueryParser):
         description="Treat lowercase 'and'/'or' as operators.",
     )
     phrase_fields_bigram: Optional[Dict[str, float]] = Field(
-        default=None, description="Phrase fields for bigrams with boosts."
+        default=None,
+        alias="pf2",
+        description="Phrase fields for bigrams with boosts.",
     )
     phrase_slop_bigram: Optional[int] = Field(
-        default=None, description="Slop for bigram phrase fields."
+        default=None,
+        alias="ps2",
+        description="Slop for bigram phrase fields.",
     )
     phrase_fields_trigram: Optional[Dict[str, float]] = Field(
-        default=None, description="Phrase fields for trigrams with boosts."
+        default=None,
+        alias="pf3",
+        description="Phrase fields for trigrams with boosts.",
     )
     phrase_slop_trigram: Optional[int] = Field(
-        default=None, description="Slop for trigram phrase fields."
+        default=None,
+        alias="ps3",
+        description="Slop for trigram phrase fields.",
     )
     stopwords: Optional[bool] = Field(
         default=None, description="Respect stopword filter in analyzer."
     )
     user_fields: Optional[list[str]] = Field(
-        default=None, description="User fields allowed for explicit query."
+        default=None,
+        alias="uf",
+        description="User fields allowed for explicit query.",
     )
 
     @computed_field(alias="defType")
     def def_type(self) -> Literal["edismax"]:  # type: ignore[override]
         return "edismax"
+
+    @field_serializer("phrase_fields_bigram", "phrase_fields_trigram")
+    def serialize_ngram_phrase_fields(
+        self, values: Optional[Dict[str, float]]
+    ) -> Optional[str]:
+        return self.serialize_boost_terms(values)
