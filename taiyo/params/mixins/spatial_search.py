@@ -49,20 +49,16 @@ class SpatialSearchParamsMixin(ParamsMixin):
     @computed_field
     def spatial_params(self) -> str:
         """Build the spatial search parameters string for use in filter queries."""
-        params = self.model_dump(
-            include=set(SpatialSearchParamsMixin.__annotations__.keys()),
-            by_alias=True,
-            exclude_computed_fields=True,
-            exclude_none=True,
-        )
-        _ = params.pop("sfield", None)
-
-        res = []
-        for k, v in params.items():
-            if isinstance(v, bool):
-                res.append(f"{k}={str(v).lower()}")
-            else:
-                res.append(f"{k}={v}")
+        res = [
+            f"pt={self.serialize_point(self.center_point)}",
+            f"d={self.radial_distance}",
+        ]
+        if self.score is not None:
+            res.append(f"score={self.score}")
+        if self.filter is not None:
+            res.append(f"filter={str(self.filter).lower()}")
+        if self.cache is not None:
+            res.append(f"cache={str(self.cache).lower()}")
         return " ".join(res)
 
     @classmethod

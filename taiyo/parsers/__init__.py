@@ -4,7 +4,7 @@ from .dense import (
     KNNTextToVectorQueryParser,
     VectorSimilarityQueryParser,
 )
-from .spatial import GeoFilterQueryParser
+from .spatial import GeoFilterQueryParser, BBoxQueryParser
 from .terms import TermsQueryParser
 from .base import BaseQueryParser
 
@@ -17,5 +17,6 @@ __all__ = [
     "KNNTextToVectorQueryParser",
     "VectorSimilarityQueryParser",
     "GeoFilterQueryParser",
+    "BBoxQueryParser",
     "TermsQueryParser",
 ]

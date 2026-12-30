@@ -18,13 +18,35 @@ class BaseQueryParser(CommonParamsMixin):
     configs: list[ParamsConfig] = []
 
     def serialize_configs(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        """Serialize ParamsConfig objects as top level params."""
+        """Serialize ParamsConfig objects as top-level Solr query params."""
         updates: Dict[str, Any] = {}
+        range_dict_keys = (
+            "facet.range.start",
+            "facet.range.end",
+            "facet.range.gap",
+        )
         for config in self.configs:
             updates[config.enable_key] = True
-            updates.update(
-                config.model_dump(exclude_none=True, exclude_unset=True, by_alias=True)
+            dumped = config.model_dump(
+                mode="json",
+                exclude_none=True,
+                exclude_unset=True,
+                by_alias=True,
             )
+            for range_key in range_dict_keys:
+                if range_key in dumped and isinstance(dumped[range_key], dict):
+                    field_values = dumped.pop(range_key)
+                    for field_name, val in field_values.items():
+                        updates[f"f.{field_name}.{range_key}"] = val
+            for key, value in dumped.items():
+                if (
+                    key in updates
+                    and isinstance(updates[key], list)
+                    and isinstance(value, list)
+                ):
+                    updates[key] = [*updates[key], *value]
+                else:
+                    updates[key] = value
         params.update(updates)
         return params
 
@@ -35,7 +57,7 @@ class BaseQueryParser(CommonParamsMixin):
         params = self.model_dump(
             by_alias=True,
             exclude_none=True,
-            exclude=["configs"],  # type: ignore[arg-type]
+            exclude={"configs"},
             exclude_unset=True,
             *args,
             **kwargs,

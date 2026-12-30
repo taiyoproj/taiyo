@@ -326,11 +326,11 @@ class SolrFacetResult(BaseModel):
             gap = raw_range.get("gap")
             start = raw_range.get("start")
             end = raw_range.get("end")
-            if "before" in raw_range:
+            if raw_range.get("before") is not None:
                 before = _coerce_int(raw_range.get("before"))
-            if "after" in raw_range:
+            if raw_range.get("after") is not None:
                 after = _coerce_int(raw_range.get("after"))
-            if "between" in raw_range:
+            if raw_range.get("between") is not None:
                 between = _coerce_int(raw_range.get("between"))
 
             for key in [

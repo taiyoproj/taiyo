@@ -117,4 +117,13 @@ class VectorSimilarityQueryParser(DenseVectorSearchQueryParser):
 
     @computed_field(alias="q")
     def query(self) -> str:
-        return f"{{!{self._def_type} minTraverse={self.min_traverse} minReturn={self.min_return} {self.vector_search_params}}}{self.vector}"
+        parts = [f"!{self._def_type}"]
+        if self.min_traverse is not None:
+            parts.append(f"minTraverse={self.min_traverse}")
+        if self.min_return is not None:
+            parts.append(f"minReturn={self.min_return}")
+        vsp: str = self.vector_search_params  # type: ignore[assignment]
+        if vsp:
+            parts.append(vsp)
+        vec = f"[{','.join(map(str, self.vector))}]"
+        return f"{{{' '.join(parts)}}}{vec}"

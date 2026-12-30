@@ -1,11 +1,21 @@
-from typing import Any, Dict, Optional, Union, Type, TYPE_CHECKING, TypeVar, Generic
+from typing import (
+    Any,
+    Dict,
+    Iterable,
+    List,
+    Optional,
+    Union,
+    Type,
+    TYPE_CHECKING,
+    TypeVar,
+    Generic,
+)
 from abc import abstractmethod
 from urllib.parse import urljoin
-from pydantic import ValidationError
 
 from taiyo.parsers.base import BaseQueryParser
 from ..types import SolrResponse, DocumentT, SolrMoreLikeThisResult, SolrFacetResult
-from httpx import Client, AsyncClient
+from httpx import Client, AsyncClient, QueryParams
 
 if TYPE_CHECKING:
     from .auth import SolrAuth
@@ -50,7 +60,26 @@ class BaseSolrClient(Generic[ClientT]):
 
     def _build_url(self, endpoint: str) -> str:
         """Build the full URL for a Solr API endpoint."""
+        if endpoint.startswith("/api/") and self.base_url.endswith("/solr"):
+            root = self.base_url[: -len("/solr")]
+            return f"{root}{endpoint}"
         return urljoin(f"{self.base_url}/", endpoint)
+
+    @staticmethod
+    def _parse_docs(
+        raw_docs: Iterable[Dict[str, Any]],
+        document_model: Type[DocumentT],
+    ) -> List[DocumentT]:
+        """Validate raw Solr docs in a single pass accepting both field names and aliases."""
+        return [
+            document_model.model_validate(doc, by_alias=True, by_name=True)
+            for doc in raw_docs
+        ]
+
+    @staticmethod
+    def _should_use_post(params: Dict[str, Any], threshold: int = 4096) -> bool:
+        """Return True if URL-encoded query parameters exceed the GET safety threshold."""
+        return len(str(QueryParams(params))) > threshold
 
     def _require_collection(self) -> str:
         """Return the active collection name or raise ValueError if unset."""
@@ -100,8 +129,9 @@ class BaseSolrClient(Generic[ClientT]):
         """Make a request to Solr and handle the response."""
         pass
 
-    @staticmethod
+    @classmethod
     def _build_search_response(
+        cls,
         response: Dict[str, Any],
         document_model: Type[DocumentT],
     ) -> SolrResponse[DocumentT]:
@@ -116,37 +146,25 @@ class BaseSolrClient(Generic[ClientT]):
         grouping_result = None
 
         if "response" in response:
-            # Standard search response
-            for doc in response["response"]["docs"]:
-                try:
-                    docs.append(document_model.model_validate(doc, by_name=True))
-                except ValidationError:
-                    docs.append(document_model.model_validate(doc, by_alias=True))
-                except Exception:
-                    raise
-            num_found = response["response"]["numFound"]
-            start = response["response"]["start"]
+            raw_response = response["response"] or {}
+            docs = cls._parse_docs(raw_response.get("docs", []), document_model)
+            num_found = int(raw_response.get("numFound", 0))
+            start = int(raw_response.get("start", 0))
         elif "grouped" in response:
             from taiyo.types import SolrGroup, SolrGroupedField, SolrGroupingResult
 
             grouped_fields = {}
+            first_group = True
             for group_field, grouped_data in response["grouped"].items():
                 groups = []
                 if "groups" in grouped_data:
                     for g in grouped_data.get("groups", []):
                         doclist = g.get("doclist", {})
-                        for doc in doclist.get("docs", []):
-                            try:
-                                docs.append(
-                                    document_model.model_validate(doc, by_name=True)
-                                )
-                            except ValidationError:
-                                docs.append(
-                                    document_model.model_validate(doc, by_alias=True)
-                                )
-                            except Exception:
-                                raise
-                        num_found += int(doclist.get("numFound", 0))
+                        if first_group:
+                            docs.extend(
+                                cls._parse_docs(doclist.get("docs", []), document_model)
+                            )
+                            num_found += int(doclist.get("numFound", 0))
                         groups.append(
                             SolrGroup(
                                 group_value=g.get("groupValue"),
@@ -162,24 +180,18 @@ class BaseSolrClient(Generic[ClientT]):
                     )
                 elif "doclist" in grouped_data:
                     doclist = grouped_data.get("doclist", {})
-                    for doc in doclist.get("docs", []):
-                        try:
-                            docs.append(
-                                document_model.model_validate(doc, by_name=True)
-                            )
-                        except ValidationError:
-                            docs.append(
-                                document_model.model_validate(doc, by_alias=True)
-                            )
-                        except Exception:
-                            raise
-                    num_found += int(doclist.get("numFound", 0))
+                    if first_group:
+                        docs.extend(
+                            cls._parse_docs(doclist.get("docs", []), document_model)
+                        )
+                        num_found += int(doclist.get("numFound", 0))
                     grouped_fields[group_field] = SolrGroupedField(
                         matches=grouped_data.get("matches", 0),
                         doclist=doclist,
                         ngroups=grouped_data.get("ngroups"),
                         facet=grouped_data.get("facet"),
                     )
+                first_group = False
             # Top-level grouping params
             grouping_result = SolrGroupingResult(
                 grouped=grouped_fields,
@@ -190,9 +202,6 @@ class BaseSolrClient(Generic[ClientT]):
                 distributed_caveats=response.get("distributed_caveats"),
             )
             start = 0
-        else:
-            # Unknown format; attempt to be graceful
-            pass
 
         more_like_this: Optional[Dict[str, SolrMoreLikeThisResult[DocumentT]]] = None
         raw_interesting_terms = response.get("interestingTerms")
@@ -204,18 +213,7 @@ class BaseSolrClient(Generic[ClientT]):
                     continue
 
                 payload_docs = payload.get("docs", []) or []
-                parsed_docs: list[DocumentT] = []
-                for doc in payload_docs:
-                    try:
-                        parsed_docs.append(
-                            document_model.model_validate(doc, by_name=True)
-                        )
-                    except ValidationError:
-                        parsed_docs.append(
-                            document_model.model_validate(doc, by_alias=True)
-                        )
-                    except Exception:
-                        raise
+                parsed_docs = cls._parse_docs(payload_docs, document_model)
 
                 if isinstance(raw_interesting_terms, dict):
                     doc_interesting_terms = raw_interesting_terms.get(doc_id)
@@ -260,9 +258,10 @@ class BaseSolrClient(Generic[ClientT]):
         if query and not ids:
             return {"query": query}
 
+        single_id = ids[0] if isinstance(ids, list) and len(ids) == 1 else ids
         return {
             "query": query,
-            "id": ids if isinstance(ids, str) else ids,
+            "id": single_id,
         }
 
     @staticmethod

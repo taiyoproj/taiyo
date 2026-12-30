@@ -19,7 +19,7 @@ def test_knn():
     assert len(params) == 2
     assert (
         params["q"]
-        == "{!knn topK=5 f=vector preFilter=inStock:true includeTags=tag1 excludeTags=tag2}[1.0, 2.0, 4.0]"
+        == "{!knn topK=5 f=vector preFilter=inStock:true includeTags=tag1 excludeTags=tag2}[1.0,2.0,4.0]"
     )
     assert params["debug"] == "INFO"
 
@@ -44,7 +44,7 @@ def test_vector_similarity():
     assert len(params) == 1
     assert (
         params["q"]
-        == "{!vectorSimilarity minTraverse=0.2 minReturn=0.7 f=vector}[0.1, 2.0, 3.9]"
+        == "{!vectorSimilarity minTraverse=0.2 minReturn=0.7 f=vector}[0.1,2.0,3.9]"
     )
 
 

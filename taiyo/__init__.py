@@ -27,6 +27,9 @@ from .params import (
     FacetParamsConfig,
     FacetMethod,
     FacetSort,
+    RangeInclude,
+    RangeOther,
+    RangeMethod,
     GroupParamsConfig,
     HighlightParamsConfig,
     HighlightMethod,
@@ -35,6 +38,7 @@ from .params import (
     FragListBuilder,
     FragmentsBuilder,
     Fragmenter,
+    Formatter,
     MoreLikeThisParamsConfig,
 )
 from .parsers import (
@@ -45,6 +49,7 @@ from .parsers import (
     DisMaxQueryParser,
     ExtendedDisMaxQueryParser,
     GeoFilterQueryParser,
+    BBoxQueryParser,
     TermsQueryParser,
 )
 
@@ -84,11 +89,15 @@ __all__ = [
     "KNNTextToVectorQueryParser",
     "VectorSimilarityQueryParser",
     "GeoFilterQueryParser",
+    "BBoxQueryParser",
     "TermsQueryParser",
     # Configs
     "FacetParamsConfig",
     "FacetMethod",
     "FacetSort",
+    "RangeInclude",
+    "RangeOther",
+    "RangeMethod",
     "GroupParamsConfig",
     "HighlightParamsConfig",
     "HighlightMethod",
@@ -97,5 +106,6 @@ __all__ = [
     "FragListBuilder",
     "FragmentsBuilder",
     "Fragmenter",
+    "Formatter",
     "MoreLikeThisParamsConfig",
 ]

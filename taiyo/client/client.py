@@ -1,10 +1,10 @@
 import httpx
-from typing import Any, Dict, List, Optional, Union, Type
+from typing import Any, Dict, List, Literal, Optional, Union, Type
 from typing_extensions import Self
 
 from taiyo.parsers.base import BaseQueryParser
 from ..types import SolrDocument, SolrResponse, SolrError, DocumentT
-from .auth import SolrAuth
+from .auth import OAuth2Auth, SolrAuth
 from .base import BaseSolrClient
 from ..schema import SolrFieldType, SolrField, SolrDynamicField
 
@@ -58,7 +58,7 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
             timeout=timeout, verify=verify, **client_options
         )
 
-        if auth:
+        if auth and not isinstance(auth, OAuth2Auth):
             auth.apply(self)
 
     async def __aenter__(self) -> Self:
@@ -78,14 +78,18 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
         *,
         params: Optional[Dict[str, Any]] = None,
         json: Optional[Any] = None,
+        data: Optional[Dict[str, Any]] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
         """Make a request to Solr and handle the response."""
+        if isinstance(self.auth, OAuth2Auth):
+            await self.auth.aapply(self)
+
         url = self._build_url(endpoint)
 
         try:
             response = await self._client.request(
-                method=method, url=url, params=params, json=json, **kwargs
+                method=method, url=url, params=params, json=json, data=data, **kwargs
             )
             response.raise_for_status()
             result: Dict[str, Any] = response.json()
@@ -147,7 +151,7 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
             json=json_body,
         )
 
-    async def delete_collection(self, name: str, **kwargs: Any) -> Dict[str, Any]:
+    async def delete_collection(self, name: str) -> Dict[str, Any]:
         """
         Delete a Solr collection.
 
@@ -169,26 +173,47 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
             List[Dict[str, Any]],
         ],
         commit: bool = True,
+        batch_size: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         Add one or more documents to the index.
 
         Args:
             documents: A single document or list of documents to add. Can be dicts or instances of SolrDocument.
-            commit: Whether to commit the changes immediately
+            commit: Whether to commit the changes immediately (only on the final batch when chunked).
+            batch_size: Optional maximum number of documents per HTTP POST request.
 
         Returns:
-            Response from Solr
+            Response from Solr (from the final batch when `batch_size` is set).
         """
         collection = self._require_collection()
-        params = {"commit": "true"} if commit else {}
-        content = self._serialize_documents(documents)
-        return await self._request(
-            method="POST",
-            endpoint=f"{collection}/update/json/docs",
-            params=params,
-            json=content,
-        )
+        if batch_size is not None and batch_size < 1:
+            raise ValueError("batch_size must be at least 1.")
+
+        items = documents if isinstance(documents, list) else [documents]
+        if not batch_size or len(items) <= batch_size:
+            params = {"commit": "true"} if commit else {}
+            content = self._serialize_documents(items)
+            return await self._request(
+                method="POST",
+                endpoint=f"{collection}/update/json/docs",
+                params=params,
+                json=content,
+            )
+
+        result: Dict[str, Any] = {}
+        total = len(items)
+        for start in range(0, total, batch_size):
+            chunk = items[start : start + batch_size]
+            is_last = start + batch_size >= total
+            params = {"commit": "true"} if (commit and is_last) else {}
+            result = await self._request(
+                method="POST",
+                endpoint=f"{collection}/update/json/docs",
+                params=params,
+                json=self._serialize_documents(chunk),
+            )
+        return result
 
     async def delete(
         self,
@@ -205,6 +230,9 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
         - Query: {"delete": {"query": "field:value"}}
         - Combined: {"delete": {"id": "myid", "query": "field:value"}}
 
+        When both `query` and multiple `ids` are passed, two valid Solr update
+        requests are issued (committing only on the final request if `commit=True`).
+
         Args:
             query: Delete documents matching this query
             ids: Delete document(s) with this ID or these IDs. Can be a single string or list.
@@ -212,26 +240,26 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
 
         Returns:
             Response from Solr
-
-        Example:
-            ```python
-            # Delete by single ID
-            await client.delete(ids="doc1")
-
-            # Delete by multiple IDs
-            await client.delete(ids=["doc1", "doc2"])
-
-            # Delete by query
-            await client.delete(query="status:archived")
-
-            # Delete by ID and query combined
-            await client.delete(ids="doc1", query="status:archived")
-            ```
         """
         collection = self._require_collection()
 
         if not (query or ids):
             raise ValueError("Either query or ids must be provided")
+
+        if query and isinstance(ids, list) and len(ids) > 1:
+            await self._request(
+                method="POST",
+                endpoint=f"{collection}/update",
+                params={},
+                json={"delete": ids},
+            )
+            params = {"commit": "true"} if commit else {}
+            return await self._request(
+                method="POST",
+                endpoint=f"{collection}/update",
+                params=params,
+                json={"delete": {"query": query}},
+            )
 
         delete_cmd = self._build_delete_command(query=query, ids=ids)
         params = {"commit": "true"} if commit else {}
@@ -261,14 +289,20 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
         self,
         query: Union[str, Dict[str, Any], BaseQueryParser],
         document_model: Type[DocumentT] = SolrDocument,  # type: ignore[assignment]
+        *,
+        method: Optional[Literal["GET", "POST"]] = None,
         **kwargs: Any,
     ) -> SolrResponse[DocumentT]:
         """
         Search the Solr index.
 
+        Automatically switches to form-encoded POST when the encoded query exceeds
+        4096 bytes (e.g. dense vector or large terms queries) to avoid HTTP 414 errors.
+
         Args:
             query: Query string, dictionary of parameters, or QueryBuilder instance
             document_model: Pydantic model class for documents
+            method: Optional HTTP method override ("GET" or "POST").
             **kwargs: Additional query parameters
 
         Returns:
@@ -276,9 +310,17 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
         """
         collection = self._require_collection()
         params = self._build_search_params(query, **kwargs)
-        response = await self._request(
-            method="GET", endpoint=f"{collection}/select", params=params
+        use_post = method == "POST" or (
+            method is None and self._should_use_post(params)
         )
+        if use_post:
+            response = await self._request(
+                method="POST", endpoint=f"{collection}/select", data=params
+            )
+        else:
+            response = await self._request(
+                method="GET", endpoint=f"{collection}/select", params=params
+            )
         return self._build_search_response(response, document_model)
 
     async def add_field_type(
@@ -306,8 +348,7 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
             await client.add_field_type(field_type)
             ```
         """
-        if not self.collection:
-            raise ValueError("collection needs to be specified via set_collection().")
+        collection = self._require_collection()
 
         if isinstance(field_type, SolrFieldType):
             field_type_dict = field_type.build(format="json")
@@ -316,7 +357,7 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
 
         return await self._request(
             method="POST",
-            endpoint=f"{self.collection}/schema/fieldtypes",
+            endpoint=f"{collection}/schema/fieldtypes",
             json={"add-field-type": field_type_dict},
         )
 
@@ -346,8 +387,7 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
             await client.add_field(field)
             ```
         """
-        if not self.collection:
-            raise ValueError("collection needs to be specified via set_collection().")
+        collection = self._require_collection()
 
         if isinstance(field, SolrField):
             field_dict = field.build(format="json")
@@ -356,7 +396,7 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
 
         return await self._request(
             method="POST",
-            endpoint=f"{self.collection}/schema/fields",
+            endpoint=f"{collection}/schema/fields",
             json={"add-field": field_dict},
         )
 
@@ -386,8 +426,7 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
             await client.add_dynamic_field(field)
             ```
         """
-        if not self.collection:
-            raise ValueError("collection needs to be specified via set_collection().")
+        collection = self._require_collection()
 
         if isinstance(field, SolrDynamicField):
             field_dict = field.build(format="json")
@@ -396,7 +435,7 @@ class AsyncSolrClient(BaseSolrClient[httpx.AsyncClient]):
 
         return await self._request(
             method="POST",
-            endpoint=f"{self.collection}/schema/fields",
+            endpoint=f"{collection}/schema/fields",
             json={"add-dynamic-field": field_dict},
         )
 
@@ -468,14 +507,18 @@ class SolrClient(BaseSolrClient[httpx.Client]):
         *,
         params: Optional[Dict[str, Any]] = None,
         json: Optional[Any] = None,
+        data: Optional[Dict[str, Any]] = None,
         **kwargs: Any,
     ) -> Dict[str, Any]:
         """Make a request to Solr and handle the response."""
+        if isinstance(self.auth, OAuth2Auth):
+            self.auth.apply(self)
+
         url = self._build_url(endpoint)
 
         try:
             response = self._client.request(
-                method=method, url=url, params=params, json=json, **kwargs
+                method=method, url=url, params=params, json=json, data=data, **kwargs
             )
             response.raise_for_status()
             result: Dict[str, Any] = response.json()
@@ -537,7 +580,7 @@ class SolrClient(BaseSolrClient[httpx.Client]):
             json=json_body,
         )
 
-    def delete_collection(self, name: str, **kwargs: Any) -> Dict[str, Any]:
+    def delete_collection(self, name: str) -> Dict[str, Any]:
         """
         Delete a Solr collection.
 
@@ -559,26 +602,47 @@ class SolrClient(BaseSolrClient[httpx.Client]):
             List[Dict[str, Any]],
         ],
         commit: bool = True,
+        batch_size: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         Add one or more documents to the index.
 
         Args:
             documents: A single document or list of documents to add. Can be dicts or instances of SolrDocument.
-            commit: Whether to commit the changes immediately
+            commit: Whether to commit the changes immediately (only on the final batch when chunked).
+            batch_size: Optional maximum number of documents per HTTP POST request.
 
         Returns:
-            Response from Solr
+            Response from Solr (from the final batch when `batch_size` is set).
         """
         collection = self._require_collection()
-        params = {"commit": "true"} if commit else {}
-        content = self._serialize_documents(documents)
-        return self._request(
-            method="POST",
-            endpoint=f"{collection}/update/json/docs",
-            params=params,
-            json=content,
-        )
+        if batch_size is not None and batch_size < 1:
+            raise ValueError("batch_size must be at least 1.")
+
+        items = documents if isinstance(documents, list) else [documents]
+        if not batch_size or len(items) <= batch_size:
+            params = {"commit": "true"} if commit else {}
+            content = self._serialize_documents(items)
+            return self._request(
+                method="POST",
+                endpoint=f"{collection}/update/json/docs",
+                params=params,
+                json=content,
+            )
+
+        result: Dict[str, Any] = {}
+        total = len(items)
+        for start in range(0, total, batch_size):
+            chunk = items[start : start + batch_size]
+            is_last = start + batch_size >= total
+            params = {"commit": "true"} if (commit and is_last) else {}
+            result = self._request(
+                method="POST",
+                endpoint=f"{collection}/update/json/docs",
+                params=params,
+                json=self._serialize_documents(chunk),
+            )
+        return result
 
     def delete(
         self,
@@ -595,6 +659,9 @@ class SolrClient(BaseSolrClient[httpx.Client]):
         - Query: {"delete": {"query": "field:value"}}
         - Combined: {"delete": {"id": "myid", "query": "field:value"}}
 
+        When both `query` and multiple `ids` are passed, two valid Solr update
+        requests are issued (committing only on the final request if `commit=True`).
+
         Args:
             query: Delete documents matching this query
             ids: Delete document(s) with this ID or these IDs. Can be a single string or list.
@@ -602,26 +669,26 @@ class SolrClient(BaseSolrClient[httpx.Client]):
 
         Returns:
             Response from Solr
-
-        Example:
-            ```python
-            # Delete by single ID
-            client.delete(ids="doc1")
-
-            # Delete by multiple IDs
-            client.delete(ids=["doc1", "doc2"])
-
-            # Delete by query
-            client.delete(query="status:archived")
-
-            # Delete by ID and query combined
-            client.delete(ids="doc1", query="status:archived")
-            ```
         """
         collection = self._require_collection()
 
         if not (query or ids):
             raise ValueError("Either query or ids must be provided")
+
+        if query and isinstance(ids, list) and len(ids) > 1:
+            self._request(
+                method="POST",
+                endpoint=f"{collection}/update",
+                params={},
+                json={"delete": ids},
+            )
+            params = {"commit": "true"} if commit else {}
+            return self._request(
+                method="POST",
+                endpoint=f"{collection}/update",
+                params=params,
+                json={"delete": {"query": query}},
+            )
 
         delete_cmd = self._build_delete_command(query=query, ids=ids)
         params = {"commit": "true"} if commit else {}
@@ -651,14 +718,20 @@ class SolrClient(BaseSolrClient[httpx.Client]):
         self,
         query: Union[str, Dict[str, Any], BaseQueryParser],
         document_model: Type[DocumentT] = SolrDocument,  # type: ignore[assignment]
+        *,
+        method: Optional[Literal["GET", "POST"]] = None,
         **kwargs: Any,
     ) -> SolrResponse[DocumentT]:
         """
         Search the Solr index.
 
+        Automatically switches to form-encoded POST when the encoded query exceeds
+        4096 bytes (e.g. dense vector or large terms queries) to avoid HTTP 414 errors.
+
         Args:
             query: query string, dictionary of parameters, or BaseQueryParser instance
             document_model: Pydantic model class for documents
+            method: Optional HTTP method override ("GET" or "POST").
             **kwargs: Additional query parameters
 
         Returns:
@@ -666,9 +739,17 @@ class SolrClient(BaseSolrClient[httpx.Client]):
         """
         collection = self._require_collection()
         params = self._build_search_params(query, **kwargs)
-        response = self._request(
-            method="GET", endpoint=f"{collection}/select", params=params
+        use_post = method == "POST" or (
+            method is None and self._should_use_post(params)
         )
+        if use_post:
+            response = self._request(
+                method="POST", endpoint=f"{collection}/select", data=params
+            )
+        else:
+            response = self._request(
+                method="GET", endpoint=f"{collection}/select", params=params
+            )
         return self._build_search_response(response, document_model)
 
     def add_field_type(
@@ -696,8 +777,7 @@ class SolrClient(BaseSolrClient[httpx.Client]):
             client.add_field_type(field_type)
             ```
         """
-        if not self.collection:
-            raise ValueError("collection needs to be specified via set_collection().")
+        collection = self._require_collection()
 
         if isinstance(field_type, SolrFieldType):
             field_type_dict = field_type.build(format="json")
@@ -706,7 +786,7 @@ class SolrClient(BaseSolrClient[httpx.Client]):
 
         return self._request(
             method="POST",
-            endpoint=f"{self.collection}/schema/fieldtypes",
+            endpoint=f"{collection}/schema/fieldtypes",
             json={"add-field-type": field_type_dict},
         )
 
@@ -736,8 +816,7 @@ class SolrClient(BaseSolrClient[httpx.Client]):
             client.add_field(field)
             ```
         """
-        if not self.collection:
-            raise ValueError("collection needs to be specified via set_collection().")
+        collection = self._require_collection()
 
         if isinstance(field, SolrField):
             field_dict = field.build(format="json")
@@ -746,7 +825,7 @@ class SolrClient(BaseSolrClient[httpx.Client]):
 
         return self._request(
             method="POST",
-            endpoint=f"{self.collection}/schema/fields",
+            endpoint=f"{collection}/schema/fields",
             json={"add-field": field_dict},
         )
 
@@ -776,8 +855,7 @@ class SolrClient(BaseSolrClient[httpx.Client]):
             client.add_dynamic_field(field)
             ```
         """
-        if not self.collection:
-            raise ValueError("collection needs to be specified via set_collection().")
+        collection = self._require_collection()
 
         if isinstance(field, SolrDynamicField):
             field_dict = field.build(format="json")
@@ -786,6 +864,6 @@ class SolrClient(BaseSolrClient[httpx.Client]):
 
         return self._request(
             method="POST",
-            endpoint=f"{self.collection}/schema/fields",
+            endpoint=f"{collection}/schema/fields",
             json={"add-dynamic-field": field_dict},
         )

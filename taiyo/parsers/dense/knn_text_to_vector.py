@@ -124,4 +124,12 @@ class KNNTextToVectorQueryParser(DenseVectorSearchQueryParser):
 
     @computed_field(alias="q")
     def query(self) -> str:
-        return f"{{!{self._def_type} model={self.model} topK={self.top_k} {self.vector_search_params}}}{self.text}"
+        parts = [f"!{self._def_type}"]
+        if self.model is not None:
+            parts.append(f"model={self.model}")
+        if self.top_k is not None:
+            parts.append(f"topK={self.top_k}")
+        vsp: str = self.vector_search_params  # type: ignore[assignment]
+        if vsp:
+            parts.append(vsp)
+        return f"{{{' '.join(parts)}}}{self.text}"
