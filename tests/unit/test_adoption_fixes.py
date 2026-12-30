@@ -11,7 +11,9 @@ from taiyo.schema import Analyzer, CopyField, Filter, Schema, SolrField, SolrFie
 
 
 def test_package_version_matches_metadata() -> None:
-    assert taiyo.__version__ == "0.1.6"
+    from importlib.metadata import version
+
+    assert taiyo.__version__ == version("taiyo")
 
 
 def test_sync_client_collection_init_and_dict_add(
