@@ -104,7 +104,7 @@ from taiyo.parsers import StandardParser
 # Search with filters and sorting
 parser = StandardParser(
     query="author:Orwell",
-    filter_queries=["year:[1940 TO 1950]"],
+    filters=["year:[1940 TO 1950]"],
     sort="year desc",
     rows=10,
 )
@@ -132,17 +132,18 @@ from taiyo.parsers import StandardParser
 
 # Group books by author
 parser = StandardParser(query="*:*").group(
-    field="author",
+    by="author",
     limit=5,  # Show up to 5 books per author
 )
 
 results = client.search(parser)
 
 # Access grouped results
-for group in results.groups:
-    print(f"Author: {group.group_value}")
-    for doc in group.docs:
-        print(f"  - {doc.title}")
+if results.grouping:
+    for group in results.grouping.grouped["author"].groups or []:
+        print(f"Author: {group.group_value}")
+        for doc in group.doclist["docs"]:
+            print(f"  - {doc['title']}")
 ```
 
 ## Document Models
@@ -237,5 +238,5 @@ client = SolrClient(
 - [Grouping](controlling-results/grouping.md) - Grouping results
 - [Faceting](controlling-results/faceting.md) - Result aggregation and filtering
 - [Highlighting](controlling-results/highlighting.md) - Text snippet highlighting
-- [Schema Management](schema.md) - Field and type definitions
+- [Schema Management](indexing/schema.md) - Field and type definitions
 - [Clients Guide](clients/overview.md) - Client configuration and authentication

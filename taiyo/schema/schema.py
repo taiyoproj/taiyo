@@ -38,7 +38,8 @@ Reference:
     https://solr.apache.org/guide/solr/latest/indexing-guide/schema-api.html
 """
 
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional, overload
+from xml.sax.saxutils import escape, quoteattr
 from pydantic import BaseModel, Field, ConfigDict
 
 from .field import SolrField as SolrField, SolrDynamicField
@@ -175,6 +176,15 @@ class Schema(BaseModel):
         extra="forbid",
     )
 
+    @overload
+    def build(self, format: Literal["xml"] = "xml") -> str: ...
+
+    @overload
+    def build(self, format: Literal["json"]) -> Dict[str, Any]: ...
+
+    @overload
+    def build(self, format: str = "xml") -> Dict[str, Any] | str: ...
+
     def build(self, format: str = "xml") -> Dict[str, Any] | str:
         """Build schema in specified format.
 
@@ -211,7 +221,7 @@ class Schema(BaseModel):
         # Schema root element
         attrs = []
         if self.name:
-            attrs.append(f'name="{self.name}"')
+            attrs.append(f"name={quoteattr(self.name)}")
         if self.version:
             attrs.append(f'version="{self.version}"')
 
@@ -222,43 +232,35 @@ class Schema(BaseModel):
 
         # Unique key
         if self.uniqueKey:
-            lines.append(f"  <uniqueKey>{self.uniqueKey}</uniqueKey>")
+            lines.append(f"  <uniqueKey>{escape(self.uniqueKey)}</uniqueKey>")
             lines.append("")
 
         # Field types
         if self.fieldTypes:
             lines.append("  <!-- Field Types -->")
             for ft in self.fieldTypes:
-                result = ft.build(format="xml", indent="  ")
-                assert isinstance(result, str)
-                lines.append(result)
+                lines.append(ft.build(format="xml", indent="  "))
             lines.append("")
 
         # Fields
         if self.fields:
             lines.append("  <!-- Fields -->")
             for f in self.fields:
-                result = f.build(format="xml", indent="  ")
-                assert isinstance(result, str)
-                lines.append(result)
+                lines.append(f.build(format="xml", indent="  "))
             lines.append("")
 
         # Dynamic fields
         if self.dynamicFields:
             lines.append("  <!-- Dynamic Fields -->")
             for df in self.dynamicFields:
-                result = df.build(format="xml", indent="  ")
-                assert isinstance(result, str)
-                lines.append(result)
+                lines.append(df.build(format="xml", indent="  "))
             lines.append("")
 
         # Copy fields
         if self.copyFields:
             lines.append("  <!-- Copy Fields -->")
             for cf in self.copyFields:
-                result = cf.build(format="xml", indent="  ")
-                assert isinstance(result, str)
-                lines.append(result)
+                lines.append(cf.build(format="xml", indent="  "))
             lines.append("")
 
         lines.append("</schema>")

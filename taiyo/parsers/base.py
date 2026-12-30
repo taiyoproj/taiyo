@@ -117,7 +117,7 @@ class BaseQueryParser(CommonParamsMixin):
             pivot_mincount: Minimum count for pivot facet inclusion.
 
         Returns:
-            A new parser instance with facet configuration applied.
+            This parser instance (`self`) with facet configuration applied in place for chaining.
 
         Examples:
             Basic field faceting:
@@ -211,7 +211,7 @@ class BaseQueryParser(CommonParamsMixin):
                 Try 50-100 for complex queries to improve performance.
 
         Returns:
-            A new parser instance with group configuration applied.
+            This parser instance (`self`) with group configuration applied in place for chaining.
 
         Examples:
             Group by author:
@@ -373,7 +373,7 @@ class BaseQueryParser(CommonParamsMixin):
             multivalue_separator: Separator for multivalued fields.
 
         Returns:
-            A new parser instance with highlight configuration applied.
+            This parser instance (`self`) with highlight configuration applied in place for chaining.
 
         Examples:
             Basic highlighting:
@@ -504,7 +504,7 @@ class BaseQueryParser(CommonParamsMixin):
                 0 = first result, 1 = second, etc. Default: 0.
 
         Returns:
-            A new parser instance with more_like_this configuration applied.
+            This parser instance (`self`) with more_like_this configuration applied in place for chaining.
 
         Examples:
             Basic similarity search:

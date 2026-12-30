@@ -32,7 +32,7 @@ class BasicAuth(SolrAuth):
     Example:
         ```python
         auth = BasicAuth("admin", "secret")
-        client = SolrClient("http://localhost:8983/solr", "my_collection", auth=auth)
+        client = SolrClient("http://localhost:8983/solr", auth=auth, collection="my_collection")
         ```
     """
 
@@ -62,7 +62,7 @@ class BearerAuth(SolrAuth):
     Example:
         ```python
         auth = BearerAuth("my-token")
-        client = SolrClient("http://localhost:8983/solr", "my_collection", auth=auth)
+        client = SolrClient("http://localhost:8983/solr", auth=auth, collection="my_collection")
         ```
     """
 
@@ -75,7 +75,11 @@ class BearerAuth(SolrAuth):
 
 class OAuth2Auth(SolrAuth):
     """
-    OAuth 2.0 authentication with token refresh.
+    OAuth 2.0 client credentials authentication.
+
+    Fetches an access token when applied to the client (synchronously via httpx.post).
+    Automatic token refresh is not yet performed; to refresh manually, set
+    ``auth.access_token = None`` and call ``auth.apply(client)``.
 
     Args:
         client_id: OAuth client ID (str or SecretStr)

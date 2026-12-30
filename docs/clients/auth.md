@@ -14,13 +14,14 @@ Taiyo supports Apache Solr's authentication mechanisms. Use Basic Authentication
 
 - Bearer Token authentication uses JWT (JSON Web Tokens) for authentication.
 
-- OAuth2 authentication with automatic token management using client credentials flow.
+- OAuth2 authentication using client credentials flow.
 
 - You can also set a custom header value from `.set_header()` method which takes a string key-value pair.
 
 === "Basic Auth"
 
     ```python
+    from pydantic import SecretStr
     from taiyo import SolrClient, BasicAuth
 
     auth = BasicAuth(username=SecretStr("admin"), password="secret_password")
@@ -56,8 +57,8 @@ Taiyo supports Apache Solr's authentication mechanisms. Use Basic Authentication
         token_url="https://auth.example.com/oauth/token"
     )
 
-    # Token is fetched automatically on first request
-    client = SolrClient("http://localhost:8983/solr", auth=auth)
+    # Token is fetched when constructing the client
+    client = SolrClient("http://localhost:8983/solr", auth=auth, collection="my_collection")
     results = client.search("*:*")
 
     # Manually refresh token if needed
@@ -73,7 +74,6 @@ Taiyo supports Apache Solr's authentication mechanisms. Use Basic Authentication
     client = SolrClient("http://proxy.example.com/solr")
 
     # Set custom headers required by the proxy server
-    client = SolrClient("http://proxy.example.com/solr")
     client.set_header("X-API-Key", "your-api-key")
     ```
 
@@ -102,15 +102,16 @@ client = SolrClient("http://localhost:8983/solr", auth=auth)
 
 ## Error Handling
 
-When a Taiyo client fails, it will raise a `SolrError` instance.
+When a Taiyo request fails, it raises a `SolrError` instance (`ping()` catches `SolrError` and returns `False`):
 
 ```python
-from taiyo import SolrClient, SolrError
+from taiyo import BasicAuth, SolrClient, SolrError
+
+auth = BasicAuth(username="admin", password="wrong")
+client = SolrClient("http://localhost:8983/solr", auth=auth, collection="my_collection")
 
 try:
-    auth = BasicAuth(username="admin", password="wrong")
-    client = SolrClient("http://localhost:8983/solr", auth=auth)
-    client.ping()
+    client.search("*:*")
 except SolrError as e:
     if e.status_code == 401:
         print("Authentication failed - check credentials")

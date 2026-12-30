@@ -112,7 +112,7 @@ Pass any httpx client options:
     client = AsyncSolrClient(
         "http://localhost:8983/solr",
         timeout=30.0,
-        limits=httpx.AsyncLimits(max_connections=100),
+        limits=httpx.Limits(max_connections=100),
         http2=True,
         follow_redirects=True,
     )
@@ -145,7 +145,7 @@ Manual cleanup without context managers:
 === "Sync"
 
     ```python
-    client = SolrClient("http://localhost:8983/solr")
+    client = SolrClient("http://localhost:8983/solr", collection="my_collection")
     try:
         results = client.search("*:*")
     finally:
@@ -159,7 +159,7 @@ Manual cleanup without context managers:
 
 
     async def main() -> None:
-        client = AsyncSolrClient("http://localhost:8983/solr")
+        client = AsyncSolrClient("http://localhost:8983/solr", collection="my_collection")
         try:
             results = await client.search("*:*")
         finally:
@@ -767,7 +767,7 @@ For real-time updates:
     try:
         client.create_collection("my_collection")
     except SolrError as e:
-        if "already exists" in str(e).lower():
+        if "already exists" in str(e.response or "").lower():
             # Collection exists, that's okay
             pass
         else:
@@ -781,7 +781,7 @@ For real-time updates:
     try:
         await client.create_collection("my_collection")
     except SolrError as e:
-        if "already exists" in str(e).lower():
+        if "already exists" in str(e.response or "").lower():
             # Collection exists, that's okay
             pass
         else:

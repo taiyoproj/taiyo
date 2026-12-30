@@ -58,11 +58,12 @@ async def test_async_add_single_document(
     """Test adding a single document."""
 
     async def mock_request(*args, **kwargs):
+        assert kwargs["url"].endswith(f"/{collection}/update/json/docs")
         assert kwargs["json"] == [sample_doc.model_dump(exclude_unset=True)]
         assert kwargs["params"] == {"commit": "true"}
         request = httpx.Request(
             "POST",
-            "http://localhost:8983",
+            kwargs["url"],
             json=[sample_doc.model_dump(exclude_unset=True)],
         )
         response = Response(200, json=mock_update_response())
@@ -83,9 +84,10 @@ async def test_async_add_multiple_documents(
 
     async def mock_request(*args, **kwargs):
         expected_json = [doc.model_dump(exclude_unset=True) for doc in sample_docs]
+        assert kwargs["url"].endswith(f"/{collection}/update/json/docs")
         assert kwargs["json"] == expected_json
         assert kwargs["params"] == {"commit": "true"}
-        request = httpx.Request("POST", "http://localhost:8983", json=expected_json)
+        request = httpx.Request("POST", kwargs["url"], json=expected_json)
         response = Response(200, json=mock_update_response())
         response._request = request
         return response
@@ -103,9 +105,10 @@ async def test_async_delete_by_ids(async_solr_client: AsyncSolrClient, monkeypat
 
     async def mock_request(*args, **kwargs):
         # Multiple IDs should use array format: {"delete": ["id1", "id2"]}
+        assert kwargs["url"].endswith(f"/{collection}/update")
         assert kwargs["json"] == {"delete": ids}
         assert kwargs["params"] == {"commit": "true"}
-        request = httpx.Request("POST", "http://localhost:8983", json={"delete": ids})
+        request = httpx.Request("POST", kwargs["url"], json={"delete": ids})
         response = Response(200, json=mock_delete_response())
         response._request = request
         return response
@@ -288,6 +291,7 @@ async def test_async_error_handling(async_solr_client: AsyncSolrClient, monkeypa
         return response
 
     monkeypatch.setattr(async_solr_client._client, "request", mock_request)
+    async_solr_client.set_collection(collection)
 
     with pytest.raises(SolrError) as exc_info:
         await async_solr_client.search("invalid:query]")
@@ -333,11 +337,12 @@ def test_sync_add_single_document(
     """Test adding a single document."""
 
     def mock_request(*args, **kwargs):
+        assert kwargs["url"].endswith(f"/{collection}/update/json/docs")
         assert kwargs["json"] == [sample_doc.model_dump(exclude_unset=True)]
         assert kwargs["params"] == {"commit": "true"}
         request = httpx.Request(
             "POST",
-            "http://localhost:8983",
+            kwargs["url"],
             json=[sample_doc.model_dump(exclude_unset=True)],
         )
         response = Response(200, json=mock_update_response())
@@ -345,6 +350,7 @@ def test_sync_add_single_document(
         return response
 
     monkeypatch.setattr(sync_solr_client._client, "request", mock_request)
+    sync_solr_client.set_collection(collection)
     response = sync_solr_client.add(sample_doc)
     assert response["responseHeader"]["status"] == 0
 
@@ -356,14 +362,16 @@ def test_sync_add_multiple_documents(
 
     def mock_request(*args, **kwargs):
         expected_json = [doc.model_dump(exclude_unset=True) for doc in sample_docs]
+        assert kwargs["url"].endswith(f"/{collection}/update/json/docs")
         assert kwargs["json"] == expected_json
         assert kwargs["params"] == {"commit": "true"}
-        request = httpx.Request("POST", "http://localhost:8983", json=expected_json)
+        request = httpx.Request("POST", kwargs["url"], json=expected_json)
         response = Response(200, json=mock_update_response())
         response._request = request
         return response
 
     monkeypatch.setattr(sync_solr_client._client, "request", mock_request)
+    sync_solr_client.set_collection(collection)
     response = sync_solr_client.add(sample_docs)
     assert response["responseHeader"]["status"] == 0
 
@@ -464,6 +472,7 @@ def test_sync_search_basic(sync_solr_client: SolrClient, monkeypatch, sample_doc
         return response
 
     monkeypatch.setattr(sync_solr_client._client, "request", mock_request)
+    sync_solr_client.set_collection(collection)
     response = sync_solr_client.search("title:test", MyDocument)
     assert response.num_found == len(sample_docs)
     assert len(response.docs) == len(sample_docs)
@@ -487,6 +496,7 @@ def test_sync_search_with_facets(
         return response
 
     monkeypatch.setattr(sync_solr_client._client, "request", mock_request)
+    sync_solr_client.set_collection(collection)
     response = sync_solr_client.search(
         StandardParser(query="*:*").facet(fields=["category"])
     )
@@ -526,6 +536,7 @@ def test_sync_search_with_highlighting(
         return response
 
     monkeypatch.setattr(sync_solr_client._client, "request", mock_request)
+    sync_solr_client.set_collection(collection)
     response = sync_solr_client.search("test", hl="true", hl_fl="title")
     assert response.highlighting == highlights
 
@@ -544,6 +555,7 @@ def test_sync_error_handling(sync_solr_client: SolrClient, monkeypatch):
         return response
 
     monkeypatch.setattr(sync_solr_client._client, "request", mock_request)
+    sync_solr_client.set_collection(collection)
 
     with pytest.raises(SolrError) as exc_info:
         sync_solr_client.search("invalid:query]")

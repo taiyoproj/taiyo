@@ -427,6 +427,8 @@ class SolrGroup(BaseModel):
         description="Offset for the document list of this group (from group.offset param)",
     )
 
+    model_config = ConfigDict(populate_by_name=True, validate_by_name=True)
+
 
 class SolrGroupedField(BaseModel):
     """

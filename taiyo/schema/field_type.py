@@ -2,7 +2,8 @@
 Solr Field Type and Analyzer definitions
 """
 
-from typing import Any, Optional, Literal, Union, List, Dict
+from typing import Any, Optional, Literal, Union, List, Dict, overload
+from xml.sax.saxutils import quoteattr
 from pydantic import BaseModel, Field, ConfigDict, field_validator
 from .enums import (
     SolrFieldClass,
@@ -259,6 +260,17 @@ class Analyzer(BaseModel):
         extra="forbid",
     )
 
+    @overload
+    def build(self, format: Literal["xml"] = "xml", indent: str = "  ") -> str: ...
+
+    @overload
+    def build(self, format: Literal["json"], indent: str = "  ") -> Dict[str, Any]: ...
+
+    @overload
+    def build(
+        self, format: str = "xml", indent: str = "  "
+    ) -> Dict[str, Any] | str: ...
+
     def build(self, format: str = "xml", indent: str = "  ") -> Dict[str, Any] | str:
         """Build analyzer definition in specified format.
 
@@ -298,8 +310,8 @@ class Analyzer(BaseModel):
     def _to_xml(self, indent: str = "  ") -> str:
         """Serialize to XML for schema.xml."""
         lines = []
-        type_attr = f' type="{self.type}"' if self.type else ""
-        class_attr = f' class="{self.solr_class}"' if self.solr_class else ""
+        type_attr = f" type={quoteattr(self.type)}" if self.type else ""
+        class_attr = f" class={quoteattr(self.solr_class)}" if self.solr_class else ""
         lines.append(f"{indent}<analyzer{type_attr}{class_attr}>")
 
         # Character filters
@@ -311,7 +323,7 @@ class Analyzer(BaseModel):
                     if isinstance(value, bool):
                         attrs.append(f'{key}="{str(value).lower()}"')
                     else:
-                        attrs.append(f'{key}="{value}"')
+                        attrs.append(f"{key}={quoteattr(str(value))}")
                 lines.append(f"{indent}  <charFilter {' '.join(attrs)}/>")
 
         # Tokenizer
@@ -322,7 +334,7 @@ class Analyzer(BaseModel):
                 if isinstance(value, bool):
                     attrs.append(f'{key}="{str(value).lower()}"')
                 else:
-                    attrs.append(f'{key}="{value}"')
+                    attrs.append(f"{key}={quoteattr(str(value))}")
             lines.append(f"{indent}  <tokenizer {' '.join(attrs)}/>")
 
         # Filters
@@ -334,7 +346,7 @@ class Analyzer(BaseModel):
                     if isinstance(value, bool):
                         attrs.append(f'{key}="{str(value).lower()}"')
                     else:
-                        attrs.append(f'{key}="{value}"')
+                        attrs.append(f"{key}={quoteattr(str(value))}")
                 lines.append(f"{indent}  <filter {' '.join(attrs)}/>")
 
         lines.append(f"{indent}</analyzer>")
@@ -475,6 +487,15 @@ class SolrFieldType(BaseModel):
         extra="allow",  # Allow additional parameters for specific field types
     )
 
+    @overload
+    def build(self, format: Literal["xml"] = "xml", indent: str = "") -> str: ...
+
+    @overload
+    def build(self, format: Literal["json"], indent: str = "") -> Dict[str, Any]: ...
+
+    @overload
+    def build(self, format: str = "xml", indent: str = "") -> Dict[str, Any] | str: ...
+
     def build(self, format: str = "xml", indent: str = "") -> Dict[str, Any] | str:
         """Build field type definition in specified format.
 
@@ -549,7 +570,7 @@ class SolrFieldType(BaseModel):
             if isinstance(self.solr_class, SolrFieldClass)
             else self.solr_class
         )
-        attrs = [f'name="{self.name}"', f'class="{class_name}"']
+        attrs = [f"name={quoteattr(self.name)}", f"class={quoteattr(class_name)}"]
 
         # Add simple properties as attributes
         simple_props = self.model_dump(
@@ -568,7 +589,7 @@ class SolrFieldType(BaseModel):
             if isinstance(value, bool):
                 attrs.append(f'{key}="{str(value).lower()}"')
             elif not isinstance(value, (dict, list)):
-                attrs.append(f'{key}="{value}"')
+                attrs.append(f"{key}={quoteattr(str(value))}")
 
         # Check if we have analyzers (need multi-line format)
         has_analyzers = any(

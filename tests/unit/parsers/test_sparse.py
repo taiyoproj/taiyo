@@ -28,7 +28,7 @@ def test_dismax():
         min_match="75%",
         tie_breaker=0.1,
         boost_queries=["cat:electronics^5.0"],
-        boost_functons=["recip(rord(myfield),1,2,3)"],
+        boost_functions=["recip(rord(myfield),1,2,3)"],
         configs=[FacetParamsConfig(queries=["facet true"])],
     )
     params = parser.build()

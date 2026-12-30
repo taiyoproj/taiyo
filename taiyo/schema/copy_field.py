@@ -31,7 +31,8 @@ Reference:
     https://solr.apache.org/guide/solr/latest/indexing-guide/copy-fields.html
 """
 
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Literal, Optional, overload
+from xml.sax.saxutils import quoteattr
 from pydantic import BaseModel, Field, ConfigDict
 
 
@@ -108,6 +109,15 @@ class CopyField(BaseModel):
         extra="forbid",
     )
 
+    @overload
+    def build(self, format: Literal["xml"] = "xml", indent: str = "") -> str: ...
+
+    @overload
+    def build(self, format: Literal["json"], indent: str = "") -> Dict[str, Any]: ...
+
+    @overload
+    def build(self, format: str = "xml", indent: str = "") -> Dict[str, Any] | str: ...
+
     def build(self, format: str = "xml", indent: str = "") -> Dict[str, Any] | str:
         """Build copy field definition in specified format.
 
@@ -132,7 +142,7 @@ class CopyField(BaseModel):
 
     def _to_xml(self, indent: str = "") -> str:
         """Serialize to XML for schema.xml."""
-        attrs = [f'source="{self.source}"', f'dest="{self.dest}"']
+        attrs = [f"source={quoteattr(self.source)}", f"dest={quoteattr(self.dest)}"]
 
         if self.max_chars is not None:
             attrs.append(f'maxChars="{self.max_chars}"')
